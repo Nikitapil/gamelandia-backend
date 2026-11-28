@@ -36,6 +36,7 @@ model User {
   scores        Score[]
   winsCount     WinCount[]
   starfallGames StarfallGame[] @relation("StarfallGamePlayers")
+  starfallWins  StarfallGame[] @relation("StarfallGameWinner")
 
   quizes          Quiz[]
   quizesRatings   QuizRating[]
@@ -65,6 +66,8 @@ model StarfallGame {
   /// [StarfallGameState]
   state     Json
   players   User[]             @relation("StarfallGamePlayers")
+  winnerId  Int?
+  winner    User?              @relation("StarfallGameWinner", fields: [winnerId], references: [id], onDelete: SetNull)
 
   @@unique([id, version])
   @@index([status, createdAt])

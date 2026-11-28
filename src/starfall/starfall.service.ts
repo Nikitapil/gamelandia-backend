@@ -122,6 +122,8 @@ export class StarfallService {
       select: {
         id: true,
         createdAt: true,
+        status: true,
+        winner: { select: { username: true } },
         players: {
           select: { username: true }
         }
@@ -131,6 +133,8 @@ export class StarfallService {
     return games.map((game) => ({
       id: game.id,
       createdAt: game.createdAt,
+      status: game.status,
+      winner: game.winner?.username ?? null,
       players: game.players.map((player) => player.username)
     }));
   }
@@ -289,6 +293,7 @@ export class StarfallService {
           version: snapshot.version,
           status: snapshot.status,
           state: snapshot,
+          winnerId: game.winner ? this.userId(game.winner.id) : null,
           ...(playerIdToConnect
             ? {
                 players: {

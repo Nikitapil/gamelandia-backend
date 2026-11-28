@@ -8,6 +8,8 @@ describe('StarfallService', () => {
   type GameListRecord = {
     id: string;
     createdAt: Date;
+    status: StarfallSnapshot['status'];
+    winner: { username: string } | null;
     players: { username: string }[];
   };
 
@@ -284,6 +286,7 @@ describe('StarfallService', () => {
       data: {
         version: 1,
         status: 'active',
+        winnerId: null,
         state: expect.any(Object),
         players: { connect: { id: 2 } }
       },
@@ -299,11 +302,15 @@ describe('StarfallService', () => {
       {
         id: 'newest',
         createdAt: newestCreatedAt,
+        status: 'finished',
+        winner: { username: 'bob' },
         players: [{ username: 'alice' }, { username: 'bob' }]
       },
       {
         id: 'oldest',
         createdAt: oldestCreatedAt,
+        status: 'waiting',
+        winner: null,
         players: [{ username: 'charlie' }]
       }
     ]);
@@ -316,6 +323,8 @@ describe('StarfallService', () => {
       select: {
         id: true,
         createdAt: true,
+        status: true,
+        winner: { select: { username: true } },
         players: { select: { username: true } }
       }
     });
@@ -323,14 +332,57 @@ describe('StarfallService', () => {
       {
         id: 'newest',
         createdAt: newestCreatedAt,
+        status: 'finished',
+        winner: 'bob',
         players: ['alice', 'bob']
       },
       {
         id: 'oldest',
         createdAt: oldestCreatedAt,
+        status: 'waiting',
+        winner: null,
         players: ['charlie']
       }
     ]);
+  });
+
+  it('persists the winner with the finishing command', async () => {
+    const service = new StarfallService(prisma as never, realtime as never);
+    const created = await service.createGame({ startingHp: 1 }, '1');
+    const joined = await service.joinGame({
+      gameId: created.id,
+      dto: { expectedVersion: 0 },
+      playerId: '2'
+    });
+    const record = records.get(created.id)!;
+    const snapshot = record.state as StarfallSnapshot;
+    const actor = snapshot.players.find(
+      (player) => player.id === joined.currentPlayerId
+    )!;
+    actor.attack = 1;
+    const view = await service.execute({
+      gameId: created.id,
+      playerId: actor.id,
+      dto: {
+        commandId: 'win',
+        expectedVersion: joined.version,
+        type: 'attack_player',
+        payload: { amount: 1 }
+      }
+    });
+    expect(view.winnerId).toBe(actor.id);
+    expect(records.get(created.id)).toMatchObject({
+      status: 'finished',
+      winnerId: Number(actor.id)
+    });
+  });
+
+  it('includes games in every state when filtering by participant', async () => {
+    const service = new StarfallService(prisma as never, realtime as never);
+    await service.getGames({ my: 'true' }, '2');
+    expect(prisma.starfallGame.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { players: { some: { id: 2 } } } })
+    );
   });
 
   it('filters games that have not started', async () => {

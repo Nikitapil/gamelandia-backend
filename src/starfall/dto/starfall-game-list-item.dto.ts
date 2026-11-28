@@ -1,3 +1,4 @@
+import { StarfallGameStatus } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class StarfallGameListItemDto {
@@ -16,4 +17,14 @@ export class StarfallGameListItemDto {
     description: 'Usernames of players connected to the game'
   })
   players: string[];
+
+  @ApiProperty({ enum: StarfallGameStatus })
+  status: StarfallGameStatus;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Username of the winner'
+  })
+  winner: string | null;
 }
