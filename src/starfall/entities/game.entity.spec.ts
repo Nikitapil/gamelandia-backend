@@ -201,10 +201,34 @@ describe('GameEntity', () => {
     current.hand.addMany([mechWorld, blob]);
 
     game.playCard(current.id, mechWorld.id);
+    const passiveState = (gameState: GameEntity) =>
+      gameState
+        .getViewFor(current.id)
+        .players.find((p) => p.id === current.id)
+        ?.bases.find((base) => base.id === mechWorld.id)?.abilityStates[0];
+    const active = { id: 'primary:0', isUsed: true, isAvailable: false };
+    expect(passiveState(game)).toMatchObject(active);
+    expect(() =>
+      game.useCardAbility({
+        playerId: current.id,
+        cardId: mechWorld.id,
+        abilityId: 'primary:0'
+      })
+    ).toThrow('not currently available');
     game.playCard(current.id, blob.id);
 
     expect(blob.requireAbility('ally:0').isUsed).toBe(true);
     expect(game.canUseCardAbility(blob, 'ally:0')).toBe(false);
+
+    game.endTurn(current.id);
+    game.endTurn(game.players[1].id);
+    expect(passiveState(game)).toMatchObject(active);
+
+    const legacy = game.toSnapshot();
+    const savedBase = legacy.cards.find((base) => base.id === mechWorld.id);
+    if (!savedBase) throw new Error('Missing Mech World in snapshot');
+    savedBase.usedAbilities = [];
+    expect(passiveState(GameEntity.fromSnapshot(legacy))).toMatchObject(active);
   });
 
   it('automatically restores authority and schedules the opponent discard', () => {

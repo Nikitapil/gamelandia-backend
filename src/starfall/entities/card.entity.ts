@@ -48,6 +48,7 @@ export class CardEntity {
           isUsed: this.restoredUsedAbilityIds.has(`primary:${index}`)
         })
     );
+    if (this.isPlayed) this.activateAllFactionsAlly();
     this.matchedAbilities = params.card.matchAbilities.map(
       (action, index) =>
         new Ability({
@@ -100,6 +101,7 @@ export class CardEntity {
       throw new Error(`Card ${this.id} is already in play`);
     }
     this.isPlayed = true;
+    this.activateAllFactionsAlly();
     this.playedThisTurn = true;
     if (this.card.type === 'base') {
       this.currentDefense = this.card.health ?? 0;
@@ -120,6 +122,14 @@ export class CardEntity {
   resetForTurn() {
     this.playedThisTurn = false;
     this.resetAbilities();
+    this.activateAllFactionsAlly();
+  }
+
+  private activateAllFactionsAlly() {
+    for (const ability of this.abilities) {
+      if (ability.grantsAllFactionsAlly && !ability.isUsed)
+        ability.markAsUsed();
+    }
   }
 
   resetAbilities() {
@@ -153,7 +163,9 @@ export class CardEntity {
   ) {
     return (
       this.card.fraction === fraction ||
-      this.card.name === 'Mech World' ||
+      this.abilities.some(
+        (ability) => ability.grantsAllFactionsAlly && ability.isUsed
+      ) ||
       copiedCard?.card.fraction === fraction
     );
   }

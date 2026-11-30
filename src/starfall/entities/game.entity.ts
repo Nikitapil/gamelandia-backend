@@ -304,7 +304,7 @@ export class GameEntity {
         this.executePersistentAbilities(player, 'ship_played');
         for (const ability of card.abilities) {
           if (this.pendingAction) break;
-          this.executeAbility(card, ability);
+          if (!ability.isUsed) this.executeAbility(card, ability);
         }
       }
       this.executeAutomaticAllyAbilities();

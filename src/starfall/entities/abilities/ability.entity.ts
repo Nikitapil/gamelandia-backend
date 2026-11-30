@@ -41,6 +41,13 @@ export class Ability {
     this.isUsed = params.isUsed ?? false;
   }
 
+  get grantsAllFactionsAlly() {
+    return (
+      this.kind === 'primary' &&
+      this.action.name === TCardAbilitiesNames.ALL_FACTIONS_ALLY
+    );
+  }
+
   get isAutomaticAlly() {
     return this.kind === 'ally' && canResolveWithoutChoice(this.action);
   }
