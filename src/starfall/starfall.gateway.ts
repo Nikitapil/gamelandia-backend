@@ -8,7 +8,11 @@ import {
 import { Namespace, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service';
 import { StarfallService } from './starfall.service';
-import { gameRoom, StarfallRealtimeService } from './starfall-realtime.service';
+import {
+  GAMES_LOBBY,
+  gameRoom,
+  StarfallRealtimeService
+} from './starfall-realtime.service';
 
 @WebSocketGateway({
   namespace: '/starfall',
@@ -28,7 +32,7 @@ export class StarfallGateway implements OnGatewayInit, OnGatewayConnection {
     server.use(async (socket, next) => {
       let status = 401;
       try {
-        const { token, gameId } = socket.handshake.auth;
+        const { token, gameId, room } = socket.handshake.auth;
         if (typeof token !== 'string') throw new Error('Missing token');
         const payload = await this.jwt.verifyAsync<{ id: number; exp: number }>(
           token,
@@ -48,16 +52,23 @@ export class StarfallGateway implements OnGatewayInit, OnGatewayConnection {
         });
         if (!user) throw new Error('Unknown user');
         status = 400;
-        if (typeof gameId !== 'string' || !gameId || gameId.length > 128) {
-          throw new Error('Invalid game id');
+        if (room === GAMES_LOBBY && gameId === undefined) {
+          socket.data.room = GAMES_LOBBY;
+        } else {
+          if (
+            room !== undefined ||
+            typeof gameId !== 'string' ||
+            !gameId ||
+            gameId.length > 128
+          ) {
+            throw new Error('Invalid game room');
+          }
+          status = 503;
+          await this.games.getGameView(gameId, String(user.id));
+          socket.data.gameId = gameId;
         }
-        status = 503;
-        await this.games.getGameView(gameId, String(user.id));
-        socket.data = {
-          playerId: String(user.id),
-          gameId,
-          expiresAt: payload.exp * 1000
-        };
+        socket.data.playerId = String(user.id);
+        socket.data.expiresAt = payload.exp * 1000;
         next();
       } catch (error) {
         next(
@@ -81,6 +92,11 @@ export class StarfallGateway implements OnGatewayInit, OnGatewayConnection {
     expiry.unref();
     socket.once('disconnect', () => clearTimeout(expiry));
     try {
+      if (socket.data.room === GAMES_LOBBY) {
+        await socket.join(GAMES_LOBBY);
+        socket.emit('games_lobby:ready');
+        return;
+      }
       await socket.join(gameRoom(gameId));
       // Read after joining so concurrent broadcasts cannot fall into a gap.
       const view = await this.games.getGameView(gameId, playerId);

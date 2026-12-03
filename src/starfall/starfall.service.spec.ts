@@ -14,6 +14,7 @@ describe('StarfallService', () => {
   };
 
   const realtime = {
+    publishGameCreated: jest.fn(),
     publish: jest.fn<Promise<void>, [{ id: string; version: number }]>()
   };
   const users = new Map<number, string>();

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Namespace } from 'socket.io';
 import { GameEntity } from './entities/game.entity';
 
+export const GAMES_LOBBY = 'games_lobby';
 export const gameRoom = (gameId: string) => `game:${gameId}`;
 
 @Injectable()
@@ -11,6 +12,14 @@ export class StarfallRealtimeService {
 
   bind(server: Namespace) {
     this.server = server;
+  }
+
+  publishGameCreated() {
+    try {
+      this.server?.to(GAMES_LOBBY).emit('game:created');
+    } catch (error) {
+      this.logger.error('Unable to notify the Starfall games lobby', error);
+    }
   }
 
   async publish(game: GameEntity) {

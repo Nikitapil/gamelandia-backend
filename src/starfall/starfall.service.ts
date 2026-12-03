@@ -91,6 +91,7 @@ export class StarfallService {
       },
       select: getStarfallGamesPlayersSelect()
     });
+    this.realtime.publishGameCreated();
     game.setPlayerNames(record.players);
     return this.privateView(game, playerId);
   }

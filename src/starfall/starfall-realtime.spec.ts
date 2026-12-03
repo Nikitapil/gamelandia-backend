@@ -88,12 +88,15 @@ describe('Starfall HTTP + Socket.IO integration', () => {
     else process.env.ACCESS_SECRET = oldSecret;
   });
 
-  function connect(gameId: string, accessToken = token(1)) {
+  function connect(target: string | { room: string }, accessToken = token(1)) {
     const socket = io(`${url}/starfall`, {
       transports: ['websocket'],
       reconnection: false,
       autoConnect: false,
-      auth: { gameId, token: accessToken }
+      auth: {
+        ...(typeof target === 'string' ? { gameId: target } : target),
+        token: accessToken
+      }
     });
     sockets.push(socket);
     return socket;
@@ -119,6 +122,35 @@ describe('Starfall HTTP + Socket.IO integration', () => {
       .expect(201);
     return response.body as StarfallGameViewDto;
   }
+
+  it('notifies the authenticated lobby after another player creates a game', async () => {
+    const privateGame = await create();
+    const privateSocket = connect(privateGame.id);
+    const privateReady = event(privateSocket, 'game:state');
+    const privateNotification = jest.fn();
+    privateSocket.on('game:created', privateNotification);
+    privateSocket.connect();
+    await privateReady;
+
+    const lobby = connect({ room: 'games_lobby' }, token(2));
+    const ready = event(lobby, 'games_lobby:ready');
+    lobby.connect();
+    await ready;
+    const notification = event(lobby, 'game:created');
+    await create();
+    expect(await notification).toBeUndefined();
+    expect(privateNotification).not.toHaveBeenCalled();
+  });
+
+  it('requires a valid token to subscribe to games_lobby', async () => {
+    const lobby = connect({ room: 'games_lobby' }, 'invalid');
+    const rejected = event<{ data: { status: number } }>(
+      lobby,
+      'connect_error'
+    );
+    lobby.connect();
+    expect((await rejected).data.status).toBe(401);
+  });
 
   it('pushes join and HTTP commands to all participants with GET-equivalent private views and isolates games', async () => {
     const created = await create();
