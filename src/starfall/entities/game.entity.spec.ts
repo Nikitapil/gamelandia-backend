@@ -89,6 +89,28 @@ describe('GameEntity', () => {
     });
   });
 
+  it.each(['one', 'two'])(
+    'shows player %s their next hand while waiting and keeps it for their turn',
+    (id) => {
+      const game = createGame();
+      if (id === 'two') game.endTurn('one');
+      const opponentId = game.defencePlayer!.id;
+      game.endTurn(id);
+      const hand = game.getViewFor(id).players.find((p) => p.id === id)!.hand!;
+      expect(hand).toHaveLength(5);
+      const opponentView = game.getViewFor(opponentId).players;
+      expect(opponentView.find((p) => p.id === id)?.hand).toBeUndefined();
+      expect(() => game.playCard(id, hand[0].id)).toThrow(/turn/);
+
+      const restored = GameEntity.fromSnapshot(game.toSnapshot());
+      restored.endTurn(opponentId);
+      expect(restored.currentPlayer!.hand.cards.map((card) => card.id)).toEqual(
+        hand.map((card) => card.id)
+      );
+      restored.playCard(id, hand[0].id);
+    }
+  );
+
   it('moves a played ship once and discards it at end of turn', () => {
     const game = createGame();
     const current = game.currentPlayer;
@@ -279,11 +301,11 @@ describe('GameEntity', () => {
     game.playCard(current.id, hive.id);
     game.playCard(current.id, mech.id);
     expect(hive.requireAbility('ally:0').isUsed).toBe(true);
-    game.endTurn(current.id);
-    current.discardCardsCount = 1;
     current.deck.replaceAll(
       Array.from({ length: 8 }, (_, i) => card('Scout', `draw-${i}`))
     );
+    game.endTurn(current.id);
+    current.discardCardsCount = 1;
     game.endTurn(game.players[1].id);
     expect(current.hand.size).toBe(5);
     expect(current.hand.has('draw-5')).toBe(false);

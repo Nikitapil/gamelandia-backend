@@ -262,7 +262,7 @@ export class GameEntity {
       this.currentPlayer.getCardsFromDeck(3);
     }
     if (!second.hand.size) {
-      second.getCardsFromDeck(5);
+      second.getCardsFromDeck(HAND_SIZE);
     }
     this.status = 'active';
     this.turnNumber = 1;
@@ -277,14 +277,14 @@ export class GameEntity {
     this.assertCanAct(playerId);
     this.assertNoPendingAction();
     const previous = this.currentPlayer;
-    previous.finishTurn();
     const next = this.defencePlayer;
     if (!next) {
       throw new Error('The second player does not exist');
     }
+    previous.finishTurn();
+    previous.getCardsFromDeck(HAND_SIZE);
     this.currentPlayer = next;
     this.turnNumber++;
-    next.getCardsFromDeck(HAND_SIZE - next.hand.size);
     next.startTurn();
     this.prepareOpponentDiscard(next);
     this.executeAutomaticAllyAbilities();
