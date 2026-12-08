@@ -236,6 +236,9 @@ export class StarfallPlayerViewDto {
   handCount: number;
 
   @ApiProperty({ type: Number })
+  requiredDiscardCount: number;
+
+  @ApiProperty({ type: Number })
   deckCount: number;
 
   @ApiProperty({ type: [StarfallCardViewDto] })

@@ -53,6 +53,10 @@ export class PlayerEntity {
     return [...this.bases.cards, ...this.currentPlayedCards.cards];
   }
 
+  get requiredDiscardCount() {
+    return Math.min(this.discardCardsCount, this.hand.size);
+  }
+
   addHp(value: number) {
     this.hp = this.hp + value;
   }

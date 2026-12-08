@@ -662,6 +662,8 @@ export class GameEntity {
             ? player.hand.cards.map((card) => this.publicCard(card, playerId))
             : undefined,
         handCount: player.hand.size,
+        requiredDiscardCount:
+          this.status === 'active' ? player.requiredDiscardCount : 0,
         deckCount: player.deck.size,
         discard: player.pileDeck.cards.map((card) =>
           this.publicCard(card, playerId)
@@ -934,7 +936,7 @@ export class GameEntity {
     this.pendingAction = {
       type: 'discard_for_opponent',
       playerId: player.id,
-      count: Math.min(player.discardCardsCount, player.hand.size)
+      count: player.requiredDiscardCount
     };
   }
 

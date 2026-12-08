@@ -275,6 +275,39 @@ describe('GameEntity', () => {
     expect(game.pendingAction?.type).toBe('discard_for_opponent');
   });
 
+  it('shows both players the required discard as effects stack and resolve', () => {
+    const game = createGame();
+    const [current, opponent] = game.players;
+    opponent.deck.addMany(opponent.hand.takeTop(3));
+
+    const expectDiscard = (count: number) => {
+      for (const viewer of game.players) {
+        expect(game.getViewFor(viewer.id).players).toMatchObject([
+          { id: current.id, requiredDiscardCount: 0 },
+          { id: opponent.id, requiredDiscardCount: count }
+        ]);
+      }
+    };
+    expectDiscard(0);
+    for (const [index, expected] of [1, 2, 2].entries()) {
+      const fighter = card('Imperial Fighter', `fighter-${index}`);
+      current.hand.add(fighter);
+      game.playCard(current.id, fighter.id);
+      expect(game.pendingAction).toBeNull();
+      expectDiscard(expected);
+    }
+    game.endTurn(current.id);
+    expect(game.pendingAction).toMatchObject({
+      type: 'discard_for_opponent',
+      count: 2
+    });
+    expectDiscard(2);
+    game.resolvePendingAction(opponent.id, {
+      cardIds: opponent.hand.cards.map((card) => card.id)
+    });
+    expectDiscard(0);
+  });
+
   it('resolves allied bases again at the start of their next turn', () => {
     const game = createGame();
     const current = game.players[0];
