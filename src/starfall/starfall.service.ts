@@ -211,7 +211,10 @@ export class StarfallService {
       );
     }
 
-    await this.realtime.publish(game);
+    await this.realtime.publish(game, {
+      command: dto as TypedStarfallCommandDto,
+      playerId
+    });
     return this.privateView(game, playerId);
   }
 

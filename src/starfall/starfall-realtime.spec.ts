@@ -190,6 +190,9 @@ describe('Starfall HTTP + Socket.IO integration', () => {
     const updates = [first, second, tab].map((socket) =>
       event<StarfallGameViewDto>(socket, 'game:state')
     );
+    const actionEvents = jest.fn();
+    for (const socket of [first, second, tab])
+      socket.once('game:state', actionEvents);
     const actor = Number(joined.currentPlayerId);
     await request(app.getHttpServer())
       .post(`/api/starfall/games/${created.id}/commands`)
@@ -202,6 +205,10 @@ describe('Starfall HTTP + Socket.IO integration', () => {
       })
       .expect(201);
     const [one, two, duplicate] = await Promise.all(updates);
+    expect(actionEvents).toHaveBeenCalledTimes(3);
+    for (const [, action] of actionEvents.mock.calls) {
+      expect(action).toEqual({ type: 'end_turn', playerId: String(actor) });
+    }
     const getOne = await request(app.getHttpServer())
       .get(`/api/starfall/games/${created.id}`)
       .set(http(1))
