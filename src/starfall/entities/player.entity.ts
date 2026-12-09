@@ -15,6 +15,7 @@ export interface PlayerEntityParams {
   discardCardsCount?: number;
   isWinner?: boolean;
   nextShipToTop?: boolean;
+  mayTopNextShip?: boolean;
 }
 
 export class PlayerEntity {
@@ -31,8 +32,10 @@ export class PlayerEntity {
   discardCardsCount: number;
   isWinner: boolean;
   nextShipToTop: boolean;
+  mayTopNextShip: boolean;
 
   constructor(params: PlayerEntityParams) {
+    this.mayTopNextShip = params.mayTopNextShip ?? false;
     this.hp = params.hp;
     this.id = params.id;
     this.pileDeck = params.pileDeck ?? new DeckEntity([], 'player-pile-deck');
@@ -101,6 +104,7 @@ export class PlayerEntity {
     this.money = 0;
     this.attack = 0;
     this.nextShipToTop = false;
+    this.mayTopNextShip = false;
   }
 
   startTurn() {

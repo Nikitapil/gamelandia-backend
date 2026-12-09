@@ -2,7 +2,9 @@ import { v4 as randomUUID } from 'uuid';
 import {
   Action,
   CardTrigger,
-  cards as originalCards,
+  cardCatalog,
+  CrisisEventName,
+  Expansion,
   FractionType,
   TCardAbilitiesNames
 } from '../domain/constants';
@@ -10,10 +12,12 @@ import {
   CardFromDb,
   GameStatus,
   PendingAction,
+  PendingEvent,
   PlayerFromDb,
   SerializedAction,
   StarfallSnapshot
 } from '../domain/dbTypes';
+import { revealEventForPlayer, applyEventResponse } from './crisis-events';
 import { Ability } from './abilities/ability.entity';
 import { CardEntity } from './card.entity';
 import { DeckEntity } from './deck.entity';
@@ -22,6 +26,8 @@ import { PlayerEntity } from './player.entity';
 export interface GameEntityParams {
   id?: string;
   startingHp?: number;
+  expansions?: Expansion[];
+  pendingEvent?: PendingEvent | null;
   players: PlayerFromDb[];
   currentPlayerId?: string | null;
   gameCards: CardFromDb[];
@@ -83,6 +89,8 @@ const HAND_SIZE = 5;
 export class GameEntity {
   readonly id: string;
   readonly startingHp: number;
+  readonly expansions: Expansion[];
+  pendingEvent: PendingEvent | null;
   readonly players: PlayerEntity[] = [];
   currentPlayer: PlayerEntity | null = null;
   tradeRow = new DeckEntity([], 'trade-row');
@@ -98,6 +106,8 @@ export class GameEntity {
   private readonly usernames = new Map<string, string>();
 
   constructor(params: GameEntityParams) {
+    this.expansions = params.expansions ?? [];
+    this.pendingEvent = params.pendingEvent ?? null;
     this.id = params.id ?? randomUUID();
     this.startingHp = params.startingHp ?? 50;
     this.status = params.status ?? 'waiting';
@@ -210,7 +220,7 @@ export class GameEntity {
       cards.filter((card) => card.card.deck === 'trade')
     );
     this.unusedDeck.shuffle();
-    this.fillTradeRow();
+    if (!this.expansions.length) this.fillTradeRow();
     this.dealStarterDecks();
   }
 
@@ -267,6 +277,7 @@ export class GameEntity {
     this.status = 'active';
     this.turnNumber = 1;
     this.currentPlayer.startTurn();
+    this.fillTradeRow();
     this.executeAutomaticAllyAbilities();
   }
 
@@ -315,18 +326,24 @@ export class GameEntity {
     }
   }
 
-  buyCard(playerId: string, cardId: string) {
+  buyCard(playerId: string, cardId: string, onTop = false) {
     this.assertCanAct(playerId);
     this.assertNoPendingAction();
     const player = this.currentPlayer!;
     const isExplorer = this.explorers.has(cardId);
     const source = isExplorer ? this.explorers : this.tradeRow;
     const card = source.requireCardById(cardId);
+    if (onTop && !(player.mayTopNextShip && card.card.type === 'ship')) {
+      throw new Error('This acquisition cannot go on top of the deck');
+    }
     player.payFor(card);
     source.removeById(cardId);
     const destination =
-      player.nextShipToTop && card.card.type === 'ship' ? 'top' : 'discard';
+      (player.nextShipToTop || onTop) && card.card.type === 'ship'
+        ? 'top'
+        : 'discard';
     player.acquire(card, destination);
+    if (card.card.type === 'ship') player.mayTopNextShip = false;
     if (destination === 'top') player.nextShipToTop = false;
     if (!isExplorer) this.fillTradeRow();
     return card;
@@ -353,7 +370,12 @@ export class GameEntity {
   }
 
   private executeAutomaticAllyAbilities() {
-    if (this.status !== 'active' || !this.currentPlayer || this.pendingAction) {
+    if (
+      this.status !== 'active' ||
+      !this.currentPlayer ||
+      this.pendingAction ||
+      this.pendingEvent
+    ) {
       return;
     }
     for (const card of this.currentPlayer.cardsInPlay) {
@@ -417,6 +439,8 @@ export class GameEntity {
 
   resolvePendingAction(playerId: string, selection: PendingSelection) {
     this.assertActive();
+    if (this.pendingEvent)
+      throw new Error('Both players must resolve the event first');
     const pending = this.pendingAction;
     if (!pending) throw new Error('There is no pending action');
     if (pending.playerId !== playerId) {
@@ -522,6 +546,7 @@ export class GameEntity {
         }
         this.tradeRow.removeById(card.id);
         player.acquire(card, 'top');
+        player.mayTopNextShip = false;
         this.fillTradeRow();
         break;
       }
@@ -537,6 +562,10 @@ export class GameEntity {
       }
     }
 
+    if (this.pendingEvent) {
+      this.suspendEventContinuation(pending);
+      return;
+    }
     // A copied primary effect can open another choice, just like choose_effect.
     if (this.pendingAction) {
       this.appendContinuation(pending.continuation);
@@ -630,11 +659,13 @@ export class GameEntity {
     return {
       id: this.id,
       startingHp: this.startingHp,
+      expansions: this.expansions,
       status: this.status,
       currentPlayerId: this.currentPlayer?.id ?? null,
       winnerId: this.winner?.id ?? null,
       turnNumber: this.turnNumber,
       version: this.version,
+      pendingEvent: this.eventView(playerId),
       pendingAction:
         this.pendingAction?.playerId === playerId ? this.pendingAction : null,
       tradeRow: this.tradeRow.cards.map((card) =>
@@ -655,6 +686,8 @@ export class GameEntity {
         money: player.money,
         attack: player.attack,
         isWinner: player.isWinner,
+        mayTopNextShip:
+          player.id === viewer.id ? player.mayTopNextShip : undefined,
         nextShipToTop:
           player.id === viewer.id ? player.nextShipToTop : undefined,
         hand:
@@ -719,10 +752,12 @@ export class GameEntity {
     return {
       id: this.id,
       startingHp: this.startingHp,
+      expansions: this.expansions,
       status: this.status,
       currentPlayerId: this.currentPlayer?.id ?? null,
       turnNumber: this.turnNumber,
       version: this.version,
+      pendingEvent: this.pendingEvent,
       pendingAction: this.pendingAction,
       processedCommandIds: [...this.processedCommandIds],
       cards,
@@ -734,6 +769,7 @@ export class GameEntity {
         hp: player.hp,
         discardCardsCount: player.discardCardsCount,
         isWinner: player.isWinner,
+        mayTopNextShip: player.mayTopNextShip,
         nextShipToTop: player.nextShipToTop
       }))
     };
@@ -754,6 +790,8 @@ export class GameEntity {
       currentPlayerId: snapshot.currentPlayerId,
       turnNumber: snapshot.turnNumber,
       version: snapshot.version,
+      expansions: snapshot.expansions,
+      pendingEvent: snapshot.pendingEvent,
       pendingAction: snapshot.pendingAction,
       processedCommandIds: snapshot.processedCommandIds,
       gameCards: snapshot.cards.filter((card) => !playerCardIds.has(card.id)),
@@ -979,9 +1017,115 @@ export class GameEntity {
   }
 
   private fillTradeRow() {
-    this.tradeRow.addMany(
-      this.unusedDeck.takeTop(TRADE_ROW_SIZE - this.tradeRow.size)
+    while (
+      !this.pendingEvent &&
+      this.tradeRow.size < TRADE_ROW_SIZE &&
+      this.unusedDeck.size
+    ) {
+      const [card] = this.unusedDeck.takeTop();
+      if (card.card.type !== 'event') {
+        this.tradeRow.add(card);
+        continue;
+      }
+      const active = this.currentPlayer;
+      if (!active || this.status !== 'active')
+        throw new Error('Events require an active game');
+      const name = card.card.name as CrisisEventName;
+      if (name === 'Supernova')
+        this.scrappedCards.addMany(this.tradeRow.clear());
+      this.pendingEvent = {
+        id: card.id,
+        name,
+        responses: this.players.map((player) =>
+          revealEventForPlayer(name, player, active)
+        )
+      };
+    }
+  }
+
+  private eventView(playerId: string) {
+    const event = this.pendingEvent;
+    const response = event?.responses.find(
+      (item) => item.playerId === playerId
     );
+    if (!event || !response) return null;
+    const { eligibleCardIds, min, max, confirmed } = response;
+    return {
+      id: event.id,
+      name: event.name,
+      eligibleCardIds,
+      min,
+      max,
+      confirmed
+    };
+  }
+
+  private suspendEventContinuation(
+    pending: Exclude<PendingAction, { type: 'discard_for_opponent' }>
+  ) {
+    if (this.pendingEvent && pending.continuation.length) {
+      this.pendingEvent.continuation = {
+        sourceCardId: pending.sourceCardId,
+        abilityId: pending.abilityId,
+        actions: pending.continuation
+      };
+    }
+  }
+
+  respondToEvent(playerId: string, eventId: string, cardIds: string[]) {
+    this.assertActive();
+    const player = this.requirePlayer(playerId);
+    const event = this.pendingEvent;
+    const response = event?.responses.find(
+      (item) => item.playerId === playerId
+    );
+    if (!event || event.id !== eventId || !response || response.confirmed) {
+      throw new Error('This event is not awaiting your response');
+    }
+    applyEventResponse(
+      event.name,
+      player,
+      response,
+      cardIds,
+      this.scrappedCards
+    );
+    if (
+      event.responses.some(
+        (item) => item.playerId !== playerId && !item.confirmed
+      )
+    ) {
+      this.pendingEvent = {
+        ...event,
+        responses: event.responses.map((item) =>
+          item === response ? { ...item, confirmed: true } : item
+        )
+      };
+      return;
+    }
+    const definition = cardCatalog.find((card) => card.name === event.name)!;
+    this.scrappedCards.add(new CardEntity({ card: definition, id: event.id }));
+    this.pendingEvent = null;
+    this.fillTradeRow();
+    this.resumeAfterEvent(event.continuation);
+  }
+
+  private resumeAfterEvent(continuation: PendingEvent['continuation']) {
+    if (this.pendingEvent) {
+      if (continuation) this.pendingEvent.continuation = continuation;
+      return;
+    }
+    if (continuation) {
+      const source = this.allCards.find(
+        (card) => card.id === continuation.sourceCardId
+      );
+      if (!source) throw new Error('Event continuation source is missing');
+      this.executeActions({
+        source,
+        abilityId: continuation.abilityId,
+        actions: continuation.actions as Action[]
+      });
+    }
+    this.executeAutomaticAllyAbilities();
   }
 
   private dealStarterDecks() {
@@ -1017,6 +1161,7 @@ export class GameEntity {
       attack: player.attack,
       discardCardsCount: player.discardCardsCount,
       isWinner: player.isWinner,
+      mayTopNextShip: player.mayTopNextShip,
       nextShipToTop: player.nextShipToTop
     });
     this.players.push(entity);
@@ -1028,7 +1173,7 @@ export class GameEntity {
       .slice()
       .sort((left, right) => (left.position ?? 0) - (right.position ?? 0))
       .map((card) => {
-        const original = originalCards.find((item) => item.name === card.name);
+        const original = cardCatalog.find((item) => item.name === card.name);
         if (!original) throw new Error(`Unknown card definition: ${card.name}`);
         return new CardEntity({
           card: original,
@@ -1064,7 +1209,7 @@ export class GameEntity {
   }
 
   private assertNoPendingAction() {
-    if (this.pendingAction) {
+    if (this.pendingAction || this.pendingEvent) {
       throw new Error('The pending action must be resolved first');
     }
   }
@@ -1109,6 +1254,7 @@ export class GameEntity {
         isAvailable:
           this.status === 'active' &&
           this.currentPlayer?.id === viewerId &&
+          !this.pendingEvent &&
           !this.pendingAction &&
           this.currentPlayer.cardsInPlay.includes(card) &&
           this.canUseCardAbility(card, ability.id)

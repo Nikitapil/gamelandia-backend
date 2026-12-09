@@ -15,6 +15,7 @@ export const STARFALL_COMMANDS = [
   'play_card',
   'buy_card',
   'use_ability',
+  'respond_event',
   'resolve_pending',
   'cancel_pending',
   'attack_base',
@@ -47,7 +48,8 @@ export type EmptyCommandPayload = Record<string, never>;
 
 export interface StarfallCommandPayloadByType {
   play_card: CardIdPayload;
-  buy_card: CardIdPayload;
+  buy_card: CardIdPayload & { onTop?: boolean };
+  respond_event: { eventId: string; cardIds: string[] };
   use_ability: UseAbilityPayload;
   resolve_pending: ResolvePendingPayload;
   cancel_pending: EmptyCommandPayload;
@@ -68,11 +70,24 @@ class StarfallCommandPayloadConstraint implements ValidatorConstraintInterface {
     const type = (args.object as { type?: unknown }).type;
     switch (type) {
       case 'play_card':
-      case 'buy_card':
       case 'attack_base':
         return (
           this.hasOnlyKeys(payload, ['cardId']) &&
           this.isNonEmptyString(payload.cardId)
+        );
+      case 'buy_card':
+        return (
+          this.hasOnlyKeys(payload, ['cardId', 'onTop']) &&
+          this.isNonEmptyString(payload.cardId) &&
+          (payload.onTop === undefined || typeof payload.onTop === 'boolean')
+        );
+      case 'respond_event':
+        return (
+          this.hasOnlyKeys(payload, ['eventId', 'cardIds']) &&
+          this.isNonEmptyString(payload.eventId) &&
+          Array.isArray(payload.cardIds) &&
+          payload.cardIds.length <= 2 &&
+          payload.cardIds.every((id) => this.isNonEmptyString(id))
         );
       case 'use_ability':
         return (

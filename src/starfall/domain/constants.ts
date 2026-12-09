@@ -78,7 +78,22 @@ export type Action =
       actions: Action[];
     };
 
-type CardType = 'ship' | 'base';
+export const EXPANSIONS = ['crisis_events'] as const;
+export type Expansion = (typeof EXPANSIONS)[number];
+
+export const crisisEventCounts = {
+  'Black Hole': 1,
+  Bombardment: 1,
+  Comet: 2,
+  'Galactic Summit': 1,
+  Quasar: 2,
+  Supernova: 1,
+  'Trade Mission': 2,
+  'Warp Jump': 2
+} as const;
+
+export type CrisisEventName = keyof typeof crisisEventCounts;
+type CardType = 'ship' | 'base' | 'event';
 
 export type CardDeckType = 'trade' | 'explorer' | 'starter';
 
@@ -718,3 +733,11 @@ export const cards: Card[] = [
     removeAbility: action.attack(3)
   })
 ];
+
+export const expansionCards: Record<Expansion, Card[]> = {
+  crisis_events: Object.entries(crisisEventCounts).map(([name, count]) =>
+    defineCard({ name, count, type: 'event', fraction: 'none', cost: 0 })
+  )
+};
+
+export const cardCatalog = [...cards, ...Object.values(expansionCards).flat()];

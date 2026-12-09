@@ -77,12 +77,33 @@ export class PlayCardCommandDto extends StarfallCommandBaseDto {
   payload: CardIdPayloadDto;
 }
 
+export class BuyCardPayloadDto extends CardIdPayloadDto {
+  @ApiPropertyOptional({ type: Boolean })
+  onTop?: boolean;
+}
+
+export class RespondEventPayloadDto {
+  @ApiProperty({ type: String })
+  eventId: string;
+
+  @ApiProperty({ type: [String] })
+  cardIds: string[];
+}
+
+export class RespondEventCommandDto extends StarfallCommandBaseDto {
+  @ApiProperty({ type: String, enum: ['respond_event'] })
+  type: 'respond_event';
+
+  @ApiProperty({ type: RespondEventPayloadDto })
+  payload: RespondEventPayloadDto;
+}
+
 export class BuyCardCommandDto extends StarfallCommandBaseDto {
   @ApiProperty({ type: String, enum: ['buy_card'] })
   type: 'buy_card';
 
-  @ApiProperty({ type: CardIdPayloadDto })
-  payload: CardIdPayloadDto;
+  @ApiProperty({ type: BuyCardPayloadDto })
+  payload: BuyCardPayloadDto;
 }
 
 export class UseAbilityCommandDto extends StarfallCommandBaseDto {
@@ -136,6 +157,7 @@ export class EndTurnCommandDto extends StarfallCommandBaseDto {
 export const STARFALL_COMMAND_SWAGGER_MODELS = [
   PlayCardCommandDto,
   BuyCardCommandDto,
+  RespondEventCommandDto,
   UseAbilityCommandDto,
   ResolvePendingCommandDto,
   CancelPendingCommandDto,

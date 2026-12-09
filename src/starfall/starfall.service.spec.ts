@@ -74,6 +74,62 @@ describe('StarfallService', () => {
     realtime.publish.mockReset().mockResolvedValue(undefined);
   });
 
+  it('builds the chosen deck and accepts both simultaneous responses to one reveal', async () => {
+    const service = new StarfallService(prisma as never, realtime as never);
+    const create = await service.createGame(
+      { startingHp: 12, expansions: ['crisis_events'] },
+      '1'
+    );
+    const record = records.get(create.id)!;
+    const snapshot = record.state as StarfallSnapshot;
+    const eventCounts = {
+      'Black Hole': 1,
+      Bombardment: 1,
+      Comet: 2,
+      'Galactic Summit': 1,
+      Quasar: 2,
+      Supernova: 1,
+      'Trade Mission': 2,
+      'Warp Jump': 2
+    };
+    for (const [name, count] of Object.entries(eventCounts)) {
+      expect(
+        snapshot.cards.filter(
+          (card) => card.name === name && card.deck === 'unused-deck'
+        )
+      ).toHaveLength(count);
+    }
+    const first = snapshot.cards.find(
+      (card) => card.name === 'Galactic Summit'
+    )!;
+    first.position = -1;
+    const joined = await service.joinGame({
+      gameId: create.id,
+      playerId: '2',
+      dto: { expectedVersion: 0 }
+    });
+    expect(joined.players.map((p) => p.hp)).toEqual([19, 19]);
+    expect(joined.pendingEvent?.id).toBe(first.id);
+    const responses = ['1', '2'].map((playerId) => ({
+      gameId: create.id,
+      playerId,
+      dto: {
+        type: 'respond_event' as const,
+        commandId: 'ack-' + playerId,
+        expectedVersion: joined.version,
+        payload: { eventId: first.id, cardIds: [] }
+      }
+    }));
+    await Promise.all(responses.map((request) => service.execute(request)));
+    const after = await service.getGameView(create.id, '1');
+    expect(after.version).toBe(joined.version + 2);
+    expect(
+      after.scrappedCards.filter((card) => card.id === first.id)
+    ).toHaveLength(1);
+    expect(after.pendingEvent?.id).not.toBe(first.id);
+    expect(await service.execute(responses[0])).toEqual(after);
+  });
+
   it('publishes only persisted mutations, not conflicts or duplicate requests', async () => {
     const service = new StarfallService(prisma as never, realtime as never);
     const created = await service.createGame({ startingHp: 50 }, '1');
@@ -403,6 +459,7 @@ describe('StarfallService', () => {
       id: created.id,
       status: 'waiting',
       version: 0,
+      expansions: [],
       startingHp: 50,
       players: [{ id: '1', username: 'Alice' }]
     });

@@ -6,6 +6,7 @@ import request from 'supertest';
 import { JwtStrategy } from '../auth/strategy/jwt.strategy';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { StarfallSnapshot } from './domain/dbTypes';
 import { StarfallModule } from './starfall.module';
 import { StarfallGameViewDto } from './dto/starfall-game-view.dto';
 
@@ -140,6 +141,72 @@ describe('Starfall HTTP + Socket.IO integration', () => {
     await create();
     expect(await notification).toBeUndefined();
     expect(privateNotification).not.toHaveBeenCalled();
+  });
+
+  it('broadcasts a private opening event, waits for both answers and refills the market', async () => {
+    const { body: created } = await request(app.getHttpServer())
+      .post('/api/starfall/games')
+      .set(http(1))
+      .send({ expansions: ['crisis_events'] })
+      .expect(201);
+    const snapshot = records.get(created.id).state as StarfallSnapshot;
+    // Give this match a deterministic opening without changing the deal of either hand.
+    const comet = snapshot.cards.find((card) => card.name === 'Comet')!;
+    comet.position = -10;
+    snapshot.cards
+      .filter((card) => card.name === 'Cutter' || card.name === 'Trade Pod')
+      .slice(0, 5)
+      .forEach((card, i) => (card.position = -9 + i));
+    const path = '/api/starfall/games/' + created.id;
+    await request(app.getHttpServer())
+      .post(path + '/join')
+      .set(http(2))
+      .send({ expectedVersion: 0 })
+      .expect(201);
+    const clients = [connect(created.id), connect(created.id, token(2))];
+    const initial = await Promise.all(
+      clients.map((client) => {
+        const view = event<StarfallGameViewDto>(client, 'game:state');
+        client.connect();
+        return view;
+      })
+    );
+    for (const [index, view] of initial.entries()) {
+      const hand = view.players.find((p) => p.id === String(index + 1))!.hand!;
+      expect(view.pendingEvent?.eligibleCardIds).toEqual(hand.map((c) => c.id));
+      expect(view.tradeRow).toHaveLength(0);
+    }
+    for (const player of [2, 1]) {
+      const updates = clients.map((client) =>
+        event<StarfallGameViewDto>(client, 'game:state')
+      );
+      await request(app.getHttpServer())
+        .post(path + '/commands')
+        .set(http(player))
+        .send({
+          type: 'respond_event',
+          commandId: 'comet-' + player,
+          expectedVersion: initial[0].version,
+          payload: {
+            eventId: comet.id,
+            cardIds: [initial[player - 1].pendingEvent!.eligibleCardIds[0]]
+          }
+        })
+        .expect(201);
+      const [one, two] = await Promise.all(updates);
+      if (player === 2) {
+        expect(two.pendingEvent?.confirmed).toBe(true);
+        expect(one.pendingEvent?.confirmed).toBe(false);
+        expect(one.tradeRow).toHaveLength(0);
+      } else {
+        for (const view of [one, two]) {
+          expect(view.pendingEvent).toBeNull();
+          expect(view.tradeRow).toHaveLength(5);
+          expect(view.currentPlayerId).toBe(initial[0].currentPlayerId);
+          expect(view.scrappedCards).toHaveLength(3);
+        }
+      }
+    }
   });
 
   it('requires a valid token to subscribe to games_lobby', async () => {

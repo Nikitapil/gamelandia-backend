@@ -1,5 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+import { Expansion, EXPANSIONS } from '../domain/constants';
+
 export class StarfallLobbyPlayerDto {
   @ApiProperty({ type: String })
   id: string;
@@ -9,6 +11,9 @@ export class StarfallLobbyPlayerDto {
 }
 
 export class StarfallLobbyDto {
+  @ApiProperty({ enum: EXPANSIONS, isArray: true })
+  expansions: Expansion[];
+
   @ApiProperty({ type: String })
   id: string;
 

@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { randomInt, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { cards } from './domain/constants';
+import { cards, expansionCards } from './domain/constants';
 import { CardFromDb } from './domain/dbTypes';
 import { CreateStarfallGameDto } from './dto/create-starfall-game.dto';
 import { JoinStarfallGameDto } from './dto/join-starfall-game.dto';
@@ -48,7 +48,12 @@ export class StarfallService {
   ) {}
 
   async createGame(dto: CreateStarfallGameDto, playerId: string) {
-    const initialCards: CardFromDb[] = cards.flatMap((definition) =>
+    const expansions = dto.expansions ?? [];
+    const definitions = [
+      ...cards,
+      ...expansions.flatMap((id) => expansionCards[id])
+    ];
+    const initialCards: CardFromDb[] = definitions.flatMap((definition) =>
       Array.from({ length: definition.count }, () => ({
         id: randomUUID(),
         name: definition.name,
@@ -62,6 +67,7 @@ export class StarfallService {
       }))
     );
     const game = new GameEntity({
+      expansions,
       startingHp: dto.startingHp,
       players: [
         {
@@ -177,33 +183,56 @@ export class StarfallService {
     return this.privateView(await this.getGame(gameId), playerId);
   }
 
-  async execute({ gameId, dto, playerId }: GameRequest<StarfallCommandDto>) {
+  async execute(
+    request: GameRequest<StarfallCommandDto>,
+    retryEventConflict = true
+  ): Promise<ReturnType<GameEntity['getViewFor']>> {
+    const { gameId, dto, playerId } = request;
     const game = await this.getGame(gameId);
     this.assertParticipant(game, playerId);
     if (game.processedCommandIds.has(dto.commandId)) {
       return this.privateView(game, playerId);
     }
 
+    const command = dto as TypedStarfallCommandDto;
+    // Only the other participant's answer to this same reveal may have intervened.
+    const otherAnswered =
+      command.type === 'respond_event' &&
+      game.pendingEvent?.id === command.payload.eventId &&
+      game.pendingEvent.responses.some(
+        (response) => response.playerId !== playerId && response.confirmed
+      );
+    const expectedVersion =
+      otherAnswered && game.version === dto.expectedVersion + 1
+        ? game.version
+        : dto.expectedVersion;
     try {
       game.executeCommand({
         commandId: dto.commandId,
-        expectedVersion: dto.expectedVersion,
+        expectedVersion,
         command: () =>
           this.applyCommand({
             game,
-            dto: dto as TypedStarfallCommandDto,
+            dto: command,
             playerId
           })
       });
       await this.saveWithOptimisticLock({
         game,
-        expectedVersion: dto.expectedVersion
+        expectedVersion
       });
     } catch (error) {
       if (
         error instanceof Error &&
         error.message.startsWith('State version conflict')
       ) {
+        if (
+          command.type === 'respond_event' &&
+          retryEventConflict &&
+          expectedVersion === game.version - 1
+        ) {
+          return this.execute(request, false);
+        }
         throw new ConflictException(error.message);
       }
       throw new BadRequestException(
@@ -212,7 +241,7 @@ export class StarfallService {
     }
 
     await this.realtime.publish(game, {
-      command: dto as TypedStarfallCommandDto,
+      command,
       playerId
     });
     return this.privateView(game, playerId);
@@ -225,6 +254,7 @@ export class StarfallService {
       status: game.status,
       version: game.version,
       startingHp: game.startingHp,
+      expansions: game.expansions,
       players: game.playerNames
     };
   }
@@ -245,7 +275,13 @@ export class StarfallService {
       case 'play_card':
         return game.playCard(playerId, dto.payload.cardId);
       case 'buy_card':
-        return game.buyCard(playerId, dto.payload.cardId);
+        return game.buyCard(playerId, dto.payload.cardId, dto.payload.onTop);
+      case 'respond_event':
+        return game.respondToEvent(
+          playerId,
+          dto.payload.eventId,
+          dto.payload.cardIds
+        );
       case 'use_ability':
         return game.useCardAbility({
           playerId,

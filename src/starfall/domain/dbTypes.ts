@@ -1,4 +1,4 @@
-import { TCardAbilitiesNames } from './constants';
+import { CrisisEventName, Expansion, TCardAbilitiesNames } from './constants';
 
 export type GameStatus = 'waiting' | 'active' | 'finished';
 
@@ -36,6 +36,7 @@ export interface PlayerFromDb {
   discardCardsCount: number;
   isWinner: boolean;
   nextShipToTop?: boolean;
+  mayTopNextShip?: boolean;
 }
 
 export type PendingAction =
@@ -116,7 +117,28 @@ export type SerializedAction = {
   options?: SerializedAction[][];
 };
 
+export interface EventResponse {
+  playerId: string;
+  eligibleCardIds: string[];
+  min: number;
+  max: number;
+  confirmed: boolean;
+}
+
+export interface PendingEvent {
+  id: string;
+  name: CrisisEventName;
+  responses: EventResponse[];
+  continuation?: {
+    sourceCardId: string;
+    abilityId: string;
+    actions: SerializedAction[];
+  };
+}
+
 export interface StarfallSnapshot {
+  expansions?: Expansion[];
+  pendingEvent?: PendingEvent | null;
   id: string;
   startingHp: number;
   status: GameStatus;
