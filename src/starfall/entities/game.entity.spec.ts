@@ -742,7 +742,7 @@ describe('GameEntity', () => {
     const before = game.tradeRow.size;
     const bought = game.tradeRow.cards[0];
 
-    game.buyCard(current.id, bought.id);
+    game.buyCard({ playerId: current.id, cardId: bought.id });
 
     expect(game.tradeRow.size).toBe(before - 1);
     expect(current.pileDeck.has(bought.id)).toBe(true);
@@ -762,9 +762,9 @@ describe('GameEntity', () => {
     current.money = Math.max(0, expensive.card.cost - 1);
     const rowIds = game.tradeRow.cards.map((item) => item.id);
 
-    expect(() => game.buyCard(current.id, expensive.id)).toThrow(
-      /not enough trade/i
-    );
+    expect(() =>
+      game.buyCard({ playerId: current.id, cardId: expensive.id })
+    ).toThrow(/not enough trade/i);
     expect(game.tradeRow.cards.map((item) => item.id)).toEqual(rowIds);
     expect(current.pileDeck.has(expensive.id)).toBe(false);
   });
@@ -832,13 +832,13 @@ describe('GameEntity', () => {
     current.money = 100;
     const base = card('Blob Wheel');
     restored.tradeRow.add(base);
-    restored.buyCard(current.id, base.id);
+    restored.buyCard({ playerId: current.id, cardId: base.id });
     expect(current.nextShipToTop).toBe(true);
     expect(current.pileDeck.has(base.id)).toBe(true);
     if (!view.explorer) {
       throw new Error('invalid game view state');
     }
-    restored.buyCard(current.id, view.explorer?.id);
+    restored.buyCard({ playerId: current.id, cardId: view.explorer?.id });
     expect(current.deck.cards[0].id).toBe(view.explorer?.id);
     expect(current.nextShipToTop).toBe(false);
   });

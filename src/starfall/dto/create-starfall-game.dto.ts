@@ -1,7 +1,24 @@
-import { IsInt, Max, Min } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import {
+  IsInt,
+  Max,
+  Min,
+  IsArray,
+  IsIn,
+  ArrayUnique,
+  ValidateIf
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+import { EXPANSIONS, Expansion } from '../domain/constants';
 
 export class CreateStarfallGameDto {
+  @ApiPropertyOptional({ enum: EXPANSIONS, isArray: true })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(EXPANSIONS, { each: true })
+  expansions?: Expansion[];
+
   @ApiProperty({
     type: Number,
     description: 'Initial authority assigned to both players',

@@ -78,7 +78,26 @@ export type Action =
       actions: Action[];
     };
 
-type CardType = 'ship' | 'base';
+export const EXPANSIONS = ['crisis_events'] as const;
+export type Expansion = (typeof EXPANSIONS)[number];
+
+export const crisisEvents = {
+  blackHole: { count: 1, title: 'Black Hole' },
+  bombardment: { count: 1, title: 'Bombardment' },
+  comet: { count: 2, title: 'Comet' },
+  galacticSummit: { count: 1, title: 'Galactic Summit' },
+  quasar: { count: 2, title: 'Quasar' },
+  supernova: { count: 1, title: 'Supernova' },
+  tradeMission: { count: 2, title: 'Trade Mission' },
+  warpJump: { count: 2, title: 'Warp Jump' }
+} as const;
+
+export type CrisisEventCode = keyof typeof crisisEvents;
+export const crisisEventCodes = Object.keys(crisisEvents) as CrisisEventCode[];
+
+type CardIdentity =
+  | { type: 'event'; eventCode: CrisisEventCode }
+  | { type: 'ship' | 'base'; eventCode?: never };
 
 export type CardDeckType = 'trade' | 'explorer' | 'starter';
 
@@ -91,11 +110,10 @@ export interface PersistentAbility {
   action: Action;
 }
 
-export interface Card {
+export type Card = CardIdentity & {
+  name: string;
   deck: CardDeckType;
   fraction: FractionType;
-  type: CardType;
-  name: string;
   count: number;
   cost: number;
   abilities: Action[];
@@ -107,7 +125,7 @@ export interface Card {
   picture: string;
   health?: number;
   outpost: boolean;
-}
+};
 
 const action = {
   attack: (value: number): Action => ({
@@ -161,7 +179,8 @@ const action = {
   })
 };
 
-type CardData = Pick<Card, 'fraction' | 'type' | 'name' | 'count' | 'cost'> &
+type CardData = CardIdentity &
+  Pick<Card, 'name' | 'fraction' | 'count' | 'cost'> &
   Partial<
     Pick<
       Card,
@@ -718,3 +737,18 @@ export const cards: Card[] = [
     removeAbility: action.attack(3)
   })
 ];
+
+export const expansionCards: Record<Expansion, Card[]> = {
+  crisis_events: crisisEventCodes.map((code) =>
+    defineCard({
+      eventCode: code,
+      name: crisisEvents[code].title,
+      count: crisisEvents[code].count,
+      type: 'event',
+      fraction: 'none',
+      cost: 0
+    })
+  )
+};
+
+export const cardCatalog = [...cards, ...Object.values(expansionCards).flat()];

@@ -1,6 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CardDeckType,
+  CrisisEventCode,
+  crisisEventCodes,
+  Expansion,
+  EXPANSIONS,
   FractionType,
   TCardAbilitiesNames
 } from '../domain/constants';
@@ -70,6 +74,9 @@ export class StarfallAbilityStateDto {
 }
 
 export class StarfallCardViewDto {
+  @ApiPropertyOptional({ enum: crisisEventCodes, enumName: 'CrisisEventCode' })
+  eventCode?: CrisisEventCode;
+
   @ApiProperty({ type: String })
   id: string;
 
@@ -82,8 +89,8 @@ export class StarfallCardViewDto {
   })
   fraction: FractionType;
 
-  @ApiProperty({ type: String, enum: ['ship', 'base'] })
-  type: 'ship' | 'base';
+  @ApiProperty({ type: String, enum: ['ship', 'base', 'event'] })
+  type: 'ship' | 'base' | 'event';
 
   @ApiProperty({ type: String })
   name: string;
@@ -214,6 +221,9 @@ export class StarfallPlayerViewDto {
   @ApiPropertyOptional({ type: Boolean })
   nextShipToTop?: boolean;
 
+  @ApiPropertyOptional({ type: Boolean })
+  mayTopNextShip?: boolean;
+
   @ApiProperty({ type: String })
   id: string;
 
@@ -251,7 +261,36 @@ export class StarfallPlayerViewDto {
   playedShips: StarfallCardViewDto[];
 }
 
+export class EventViewDto {
+  @ApiProperty({ type: String })
+  id: string;
+
+  @ApiProperty({ enum: crisisEventCodes, enumName: 'CrisisEventCode' })
+  eventCode: CrisisEventCode;
+
+  @ApiProperty({ type: String })
+  name: string;
+
+  @ApiProperty({ type: [String] })
+  eligibleCardIds: string[];
+
+  @ApiProperty({ type: Number })
+  min: number;
+
+  @ApiProperty({ type: Number })
+  max: number;
+
+  @ApiProperty({ type: Boolean })
+  confirmed: boolean;
+}
+
 export class StarfallGameViewDto {
+  @ApiProperty({ enum: EXPANSIONS, isArray: true })
+  expansions: Expansion[];
+
+  @ApiProperty({ type: EventViewDto, nullable: true })
+  pendingEvent: EventViewDto | null;
+
   @ApiProperty({ type: String })
   id: string;
 
