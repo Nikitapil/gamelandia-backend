@@ -39,7 +39,7 @@ Backend запускается долгоживущим NestJS-процессо�
 
 Приватное представление дополнено:
 
-- `explorer`: доступный экземпляр Explorer или null; существующий buy_card принимает его ID. `explorersCount` сохраняется.
+- `explorer` — верхняя карта стопки Explorer или `null`, когда запас исчерпан. Её ID принимают `buy_card` и `resolve_pending` при выборе бесплатного корабля (`choose_free_ship`). Способность Blob Carrier позволяет взять Explorer даже при отсутствии кораблей в торговом ряду. Карта бесплатно отправляется наверх колоды игрока, `explorersCount` уменьшается на один, торговый ряд остаётся прежним.
 - `username` у игроков; существующий `nextShipToTop` только у владельца.
 - `copiedCardId` и `abilityStates` у карт: id/kind/action/isUsed/isAvailable из существующих Ability и canUseCardAbility. Доступность учитывает активную партию, владельца, ход и отсутствие pending action; сама команда независимо повторяет проверки.
 

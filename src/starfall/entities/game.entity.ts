@@ -554,14 +554,18 @@ export class GameEntity {
       case 'choose_free_ship': {
         if (selection.cancel) break;
         if (!selection.cardId) throw new Error('A ship must be selected');
-        const card = this.tradeRow.requireCardById(selection.cardId);
+        const supply =
+          this.explorers.cards[0]?.id === selection.cardId
+            ? this.explorers
+            : this.tradeRow;
+        const card = supply.requireCardById(selection.cardId);
         if (card.card.type !== 'ship') {
           throw new Error('Only a ship can be acquired');
         }
-        this.tradeRow.removeById(card.id);
+        supply.removeById(card.id);
         player.acquire(card, 'top');
         player.mayTopNextShip = false;
-        this.fillTradeRow();
+        if (supply === this.tradeRow) this.fillTradeRow();
         break;
       }
       case 'choose_effect': {
@@ -915,7 +919,10 @@ export class GameEntity {
         player.nextShipToTop = true;
         return false;
       case TCardAbilitiesNames.ACQUIRE_SHIP_FOR_FREE_ON_TOP:
-        if (!this.tradeRow.cards.some((card) => card.card.type === 'ship')) {
+        if (
+          !this.explorers.size &&
+          !this.tradeRow.cards.some((card) => card.card.type === 'ship')
+        ) {
           return false;
         }
         this.pendingAction = {

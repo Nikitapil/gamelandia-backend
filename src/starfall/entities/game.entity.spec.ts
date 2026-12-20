@@ -480,6 +480,61 @@ describe('GameEntity', () => {
     }
   );
 
+  describe('Blob Carrier', () => {
+    const useCarrier = (game: GameEntity) => {
+      const current = game.players[0];
+      const carrier = card('Blob Carrier');
+      const ally = card('Ram');
+      current.hand.addMany([carrier, ally]);
+      game.playCard(current.id, carrier.id);
+      game.playCard(current.id, ally.id);
+      game.useCardAbility({
+        playerId: current.id,
+        cardId: carrier.id,
+        abilityId: 'ally:0'
+      });
+    };
+
+    it('takes the visible Explorer for free even when the row contains only bases', () => {
+      const game = createGame();
+      const base = card('Blob Wheel');
+      game.tradeRow.replaceAll([base]);
+      useCarrier(game);
+      const view = game.getViewFor('one');
+      expect(view.pendingAction?.type).toBe('choose_free_ship');
+      if (!view.explorer) throw new Error('Expected an available Explorer');
+
+      game.resolvePendingAction('one', { cardId: view.explorer.id });
+
+      expect(game.pendingAction).toBeNull();
+      expect(game.players[0].deck.cards[0].id).toBe(view.explorer.id);
+      expect(game.players[0].money).toBe(0);
+      expect(game.explorers.size).toBe(view.explorersCount - 1);
+      expect(game.explorers.has(view.explorer.id)).toBe(false);
+      expect(game.tradeRow.cards).toEqual([base]);
+    });
+
+    it('refills the row after taking a regular ship when Explorers run out', () => {
+      const game = createGame();
+      game.explorers.clear();
+      const ship = card('Cutter');
+      game.tradeRow.replaceAll([ship]);
+      useCarrier(game);
+      game.resolvePendingAction('one', { cardId: ship.id });
+      expect(game.players[0].deck.cards[0]).toBe(ship);
+      expect(game.tradeRow.has(ship.id)).toBe(false);
+      expect(game.tradeRow.size).toBe(5);
+    });
+
+    it('skips the choice when neither supply has a ship', () => {
+      const game = createGame();
+      game.explorers.clear();
+      game.tradeRow.replaceAll([card('Blob Wheel')]);
+      useCarrier(game);
+      expect(game.pendingAction).toBeNull();
+    });
+  });
+
   it('keeps optional destruction manual even with exactly one target', () => {
     const game = createGame();
     const current = game.players[0];
